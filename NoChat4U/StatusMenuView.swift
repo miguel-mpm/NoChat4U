@@ -249,7 +249,7 @@ struct StatusMenuView: SwiftUI.View {
             MenuItemButton(
                 title: getPlayButtonText(),
                 icon: getPlayButtonIcon(),
-                isDisabled: statusManager.isClientRunning,
+                isDisabled: statusManager.isClientRunning || statusManager.isLaunchingClient || statusManager.port == 0,
                 action: { statusManager.launchGame() }
             )
 
@@ -284,6 +284,7 @@ struct StatusMenuView: SwiftUI.View {
     }
     
     private func getPlayButtonText() -> String {
+        if statusManager.isLaunchingClient { return "Launching…" }
         if statusManager.isClientRunning {
             if statusManager.isClientLaunchedByApp {
                 return "Already running"
