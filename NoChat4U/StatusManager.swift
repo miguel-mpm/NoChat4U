@@ -7,7 +7,8 @@ import Logging
 @MainActor
 class StatusManager: ObservableObject {
 
-    var port: Int = 0
+    @Published private(set) var port: Int = 0
+    @Published private(set) var isLaunchingClient = false
     @Published var isOffline: Bool = false {
         didSet {
             // Update SharedState when isOffline changes
@@ -103,11 +104,6 @@ class StatusManager: ObservableObject {
     private func checkClientStatus() async {
         let status = isRiotClientRunning()
         
-        // If client was running and is now not running, reset the launchedByApp flag
-        if isClientRunning && !status.isRunning {
-            resetClientLaunchedFlag()
-        }
-        
         if status.isRunning != isClientRunning || status.launchedByApp != isClientLaunchedByApp {
             isClientRunning = status.isRunning
             isClientLaunchedByApp = status.launchedByApp
@@ -123,18 +119,17 @@ class StatusManager: ObservableObject {
     }
     
     func launchGame() {
-        do {
-            let configPort = port
-            try launchLeagueClient(proxyHost: "127.0.0.1", proxyPort: UInt16(configPort))
-            
-            // Immediately check client status after launch attempt
-            Task { @MainActor in
-                // Give it a moment to start
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                await checkClientStatus()
+        guard !isLaunchingClient, port > 0, !isRiotClientRunning().isRunning else { return }
+        isLaunchingClient = true
+        Task {
+            defer { isLaunchingClient = false }
+            do {
+                let appURL = try findRiotClientApplication()
+                try await launchLeagueClient(at: appURL, proxyHost: "127.0.0.1", proxyPort: UInt16(port))
+            } catch {
+                logger.error("Failed to launch Riot Client: \(error)")
             }
-        } catch {
-            self.logger.error("Failed to launch League client: \(error)")
+            await checkClientStatus()
         }
     }
-} 
+}

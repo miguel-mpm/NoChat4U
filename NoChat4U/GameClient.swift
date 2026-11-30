@@ -1,11 +1,8 @@
-import Foundation
+import AppKit
 
 // File where we can find the Riot Client installation folder
 private let riotClientInstallsPath = "/Users/Shared/Riot Games/RiotClientInstalls.json"
-// Track if the client was launched by our app
-private var clientLaunchedByApp = false
-// Track the PID of the client process launched by our app
-private var launchedClientPID: Int32? = nil
+@MainActor private var launchedClient: NSRunningApplication?
 
 struct RiotClientInstalls: Codable {
     let associated_client: [String: String]
@@ -13,14 +10,25 @@ struct RiotClientInstalls: Codable {
     let rc_default: String
 }
 
-func findLeagueClient() throws -> String {
+func findRiotClientApplication() throws -> URL {
     guard let data = try? Data(contentsOf: URL(fileURLWithPath: riotClientInstallsPath)) else {
         throw LeagueClientError.installFileNotFound
     }
     
     let decoder = JSONDecoder()
     let installs = try decoder.decode(RiotClientInstalls.self, from: data)
-    return installs.rc_default
+    let path = URL(fileURLWithPath: installs.rc_default).resolvingSymlinksInPath()
+    if path.pathExtension == "app", Bundle(url: path)?.executableURL != nil {
+        return path
+    }
+
+    // Riot normally records the executable inside Riot Client.app/Contents/MacOS.
+    let appURL = path.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    guard appURL.pathExtension == "app",
+          Bundle(url: appURL)?.executableURL?.resolvingSymlinksInPath() == path else {
+        throw LeagueClientError.invalidApplicationPath
+    }
+    return appURL
 }
 
 public struct ClientStatus {
@@ -28,6 +36,7 @@ public struct ClientStatus {
     let launchedByApp: Bool
 }
 
+@MainActor
 public func isRiotClientRunning() -> ClientStatus {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
@@ -45,58 +54,37 @@ public func isRiotClientRunning() -> ClientStatus {
         
         let isRunning = !output.isEmpty
         
-        return ClientStatus(isRunning: isRunning, launchedByApp: clientLaunchedByApp)
+        return ClientStatus(isRunning: isRunning, launchedByApp: launchedClient?.isTerminated == false)
     } catch {
         print("Error checking if Riot Client is running: \(error)")
         return ClientStatus(isRunning: false, launchedByApp: false)
     }
 }
 
-public func launchLeagueClient(proxyHost: String, proxyPort: UInt16) throws {
-    let clientPath = try findLeagueClient()
-    
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: clientPath)
-    
-    let configUrl = "http://\(proxyHost):\(proxyPort)/customConfig"
-    let product = "league_of_legends"
-    let patchline = "live"
-    process.arguments = ["--client-config-url=\(configUrl)", "--launch-product=\(product)", "--launch-patchline=\(patchline)"]
-    
-    try process.run()
-    
-    // Mark that we've launched the client
-    clientLaunchedByApp = true
-    // Store the PID of the launched process
-    launchedClientPID = process.processIdentifier
+@MainActor
+func launchLeagueClient(at applicationURL: URL, proxyHost: String, proxyPort: UInt16) async throws {
+    let configuration = NSWorkspace.OpenConfiguration()
+    // Launch Services only passes these arguments to a new instance.
+    configuration.createsNewApplicationInstance = true
+    configuration.arguments = [
+        "--client-config-url=http://\(proxyHost):\(proxyPort)/customConfig",
+        "--launch-product=league_of_legends",
+        "--launch-patchline=live"
+    ]
+
+    // Opening Riot's bundle gives it its own macOS privacy identity for voice capture.
+    launchedClient = try await NSWorkspace.shared.openApplication(at: applicationURL, configuration: configuration)
 }
 
-public func resetClientLaunchedFlag() {
-    clientLaunchedByApp = false
-    launchedClientPID = nil
-}
-
-// Terminate the launched client process
+@MainActor
 public func terminateLeagueClient() {
-    if clientLaunchedByApp, let pid = launchedClientPID {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/kill")
-        process.arguments = ["\(pid)"]
-
-        do {
-            try process.run()
-            process.waitUntilExit()
-            print("Attempted to terminate client process with PID \(pid)")
-        } catch {
-            print("Error attempting to terminate client process \(pid): \(error)")
-        }
-
-        resetClientLaunchedFlag()
-    } else {
-        print("No client process launched by the app to terminate.")
+    if let launchedClient, !launchedClient.isTerminated {
+        launchedClient.terminate()
     }
+    launchedClient = nil
 }
 
 enum LeagueClientError: Error {
     case installFileNotFound
-} 
+    case invalidApplicationPath
+}
