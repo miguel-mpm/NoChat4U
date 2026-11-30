@@ -161,6 +161,7 @@ final class ProxiedConnection {
     private var pendingToServer: [UInt8] = []
     private var lastPresence: String?
     private var clientStateChecked = false
+    private var leagueInPresence = false
     private static let presenceOpen = Array("<presence".utf8)
     private static let presenceClose = Array("</presence>".utf8)
     private let serverChannelLock = NIOLock()
@@ -227,16 +228,20 @@ final class ProxiedConnection {
     /// Handles the client's own broadcast presence.
     private func handleClientPresence(_ stanza: String) {
         let showsOffline = stanza.contains("<show>offline</show>")
-        // First presence: the chat is up, so is the client's local API. Align
-        // the state the client shows with NoChat4U's (issue #3), whenever the
-        // user logs in, and also when the client restored an old offline state.
-        if !clientStateChecked {
+        let hasLeague = stanza.contains("<league_of_legends>")
+        // Align the state the client shows with NoChat4U's (issue #3) at the
+        // first presence, when the chat is up, and again when League joins the
+        // presence: League starts Online even after the Riot Client was synced,
+        // and only now is its local API up. Also brings back a client that
+        // restored an old offline state, without overriding away or dnd.
+        if !clientStateChecked || (hasLeague && !leagueInPresence) {
             clientStateChecked = true
             let target = SharedState.shared.targetStatus
-            if showsOffline != (target == "offline") {
+            if target == "offline" || showsOffline {
                 RiotClientAPI.updateState(target)
             }
         }
+        leagueInPresence = hasLeague
         // Remember it for re-sending, unless offline or unavailable: re-sending
         // those after going back online would keep the user hidden.
         guard !showsOffline, !stanza.contains("type='unavailable'") else { return }
