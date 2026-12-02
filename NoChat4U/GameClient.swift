@@ -37,7 +37,7 @@ public struct ClientStatus {
 }
 
 @MainActor
-public func isRiotClientRunning() -> ClientStatus {
+public func isRiotClientRunning() async -> ClientStatus {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
     process.arguments = ["-f", "RiotClientServices"]
@@ -47,13 +47,17 @@ public func isRiotClientRunning() -> ClientStatus {
     
     do {
         try process.run()
-        process.waitUntilExit()
+        
+        await withCheckedContinuation { continuation in
+            process.terminationHandler = { _ in
+                continuation.resume()
+            }
+        }
         
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         let output = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         
         let isRunning = !output.isEmpty
-        
         return ClientStatus(isRunning: isRunning, launchedByApp: launchedClient?.isTerminated == false)
     } catch {
         print("Error checking if Riot Client is running: \(error)")
