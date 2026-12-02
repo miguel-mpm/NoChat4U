@@ -18,7 +18,7 @@ brew install --cask miguel-mpm/tap/nochat4u
 
 ### Option 2: Manual Installation
 
-1. Download the latest release from the [Releases](https://github.com/yourusername/NoChat4U/releases) page
+1. Download the latest release from the [Releases](https://github.com/miguel-mpm/NoChat4U/releases/latest) page
 2. Move NoChat4U to your Applications folder
 3. Launch NoChat4U
 4. Click the menubar icon to toggle your status!
@@ -55,6 +55,8 @@ Contributions are welcome! Feel free to:
 3. Commit your changes
 4. Push to the branch
 5. Open a Pull Request
+
+Maintainers can follow the [release guide](RELEASING.md) to publish a stable version or release candidate.
 
 ## License
 
